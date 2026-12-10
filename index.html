@@ -1,0 +1,1922 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="記帳本">
+  <meta name="theme-color" content="#f8fafc">
+  <title>個人雲端記帳本 v3（Google Sheets 同步版）</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%232563eb'/><text x='50' y='68' font-size='56' text-anchor='middle' fill='white'>💰</text></svg>">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root {
+      --primary: #2563eb;
+      --primary-dark: #1d4ed8;
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text: #1e293b;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --danger: #ef4444;
+      --success: #10b981;
+      --warning: #f59e0b;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      padding: max(16px, env(safe-area-inset-top)) 16px max(28px, env(safe-area-inset-bottom));
+      margin: 0;
+      line-height: 1.45;
+    }
+
+    .container {
+      max-width: 760px;
+      margin: 0 auto;
+    }
+
+    /* 頂部標題與雲端狀態列 */
+    .top-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+
+    .brand-title {
+      font-size: 1.25rem;
+      font-weight: 800;
+      margin: 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      letter-spacing: -0.02em;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .sync-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      background: #f1f5f9;
+      color: var(--muted);
+      border: 1px solid var(--border);
+    }
+
+    .sync-pill.synced {
+      background: #ecfdf5;
+      color: #065f46;
+      border-color: #a7f3d0;
+    }
+
+    .sync-pill.syncing {
+      background: #eff6ff;
+      color: #1e40af;
+      border-color: #bfdbfe;
+    }
+
+    .sync-pill.pending {
+      background: #fffbeb;
+      color: #92400e;
+      border-color: #fde68a;
+    }
+
+    .sync-pill.error {
+      background: #fef2f2;
+      color: #991b1b;
+      border-color: #fecaca;
+    }
+
+    .card {
+      background: var(--card);
+      border-radius: 14px;
+      padding: 18px;
+      margin-bottom: 16px;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+      border: 1px solid var(--border);
+    }
+
+    .month-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .month-bar-center {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .month-bar button {
+      padding: 7px 12px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 0.85rem;
+      color: var(--text);
+      font-weight: 500;
+    }
+
+    .month-bar button:hover {
+      background: #f1f5f9;
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+
+    .stat-box {
+      background: #f8fafc;
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+    }
+
+    .stat-title {
+      font-size: 0.78rem;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .stat-value {
+      font-size: 1.25rem;
+      font-weight: 800;
+      color: var(--primary);
+      margin-top: 4px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .tab-group {
+      display: flex;
+      gap: 6px;
+    }
+
+    .tab-btn {
+      padding: 6px 12px;
+      border: 1px solid transparent;
+      background: #f1f5f9;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--muted);
+    }
+
+    .tab-btn.active {
+      background: var(--primary);
+      color: #ffffff;
+    }
+
+    .chart-container {
+      position: relative;
+      height: 250px;
+      width: 100%;
+      margin: 0 auto;
+    }
+
+    .category-breakdown {
+      margin-top: 14px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      font-size: 0.84rem;
+    }
+
+    .breakdown-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 10px;
+      background: #f8fafc;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+
+    .form-group {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    label.field-label {
+      display: block;
+      font-size: 0.82rem;
+      color: var(--muted);
+      margin-bottom: 4px;
+      font-weight: 500;
+    }
+
+    input, select, textarea {
+      width: 100%;
+      padding: 9px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 0.95rem;
+      background: #ffffff;
+      color: var(--text);
+      font-family: inherit;
+    }
+
+    input:focus, select:focus, textarea:focus {
+      outline: none;
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+    }
+
+    .custom-cat-box {
+      display: none;
+      margin-top: 6px;
+      gap: 6px;
+    }
+
+    .custom-cat-box.show {
+      display: flex;
+    }
+
+    button.btn-primary {
+      width: 100%;
+      background: var(--primary);
+      color: white;
+      border: none;
+      padding: 11px 14px;
+      border-radius: 9px;
+      font-size: 0.95rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+
+    button.btn-primary:hover {
+      background: var(--primary-dark);
+    }
+
+    .btn-secondary {
+      background: #f1f5f9;
+      color: #334155;
+      border: 1px solid var(--border);
+      padding: 7px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 0.84rem;
+      font-weight: 600;
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .btn-secondary:hover {
+      background: #e2e8f0;
+    }
+
+    .btn-secondary:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .btn-danger-outline {
+      background: #fff;
+      color: var(--danger);
+      border: 1px solid #fecaca;
+      padding: 7px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 0.84rem;
+      font-weight: 600;
+    }
+
+    .btn-danger-outline:hover {
+      background: #fef2f2;
+    }
+
+    .backup-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-top: 8px;
+    }
+
+    .filter-bar {
+      display: grid;
+      grid-template-columns: 145px 1fr auto;
+      gap: 8px;
+      margin-bottom: 10px;
+      align-items: center;
+      background: #f8fafc;
+      padding: 10px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+    }
+
+    .filter-summary {
+      font-size: 0.84rem;
+      color: #475569;
+      margin-bottom: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .cat-badge {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      border: 1px solid transparent;
+      white-space: nowrap;
+    }
+
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.92rem;
+    }
+
+    th, td {
+      padding: 10px 6px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+    }
+
+    th {
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 0.82rem;
+    }
+
+    .text-right {
+      text-align: right;
+    }
+
+    .amount-cell {
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .action-btns {
+      display: flex;
+      justify-content: flex-end;
+      gap: 4px;
+    }
+
+    .btn-edit {
+      color: var(--primary);
+      background: none;
+      border: 1px solid transparent;
+      padding: 5px 8px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.82rem;
+      font-weight: 500;
+    }
+
+    .btn-edit:hover {
+      background: #dbeafe;
+    }
+
+    .btn-save {
+      color: #ffffff;
+      background: var(--success);
+      border: none;
+      padding: 5px 9px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.82rem;
+      font-weight: 600;
+    }
+
+    .btn-cancel {
+      color: #475569;
+      background: #e2e8f0;
+      border: none;
+      padding: 5px 9px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.82rem;
+    }
+
+    .btn-delete {
+      color: var(--danger);
+      background: none;
+      border: 1px solid transparent;
+      padding: 5px 8px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.82rem;
+      font-weight: 500;
+    }
+
+    .btn-delete:hover {
+      background: #fee2e2;
+    }
+
+    .edit-input {
+      padding: 5px 7px;
+      font-size: 0.85rem;
+      border-radius: 6px;
+    }
+
+    /* 提示訊息 Toast */
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: max(22px, env(safe-area-inset-bottom));
+      transform: translateX(-50%) translateY(20px);
+      background: #0f172a;
+      color: #ffffff;
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-size: 0.86rem;
+      font-weight: 500;
+      box-shadow: 0 10px 25px rgba(15, 23, 42, 0.25);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      z-index: 2000;
+      max-width: 90vw;
+      text-align: center;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* 雲端設定彈窗 Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.45);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 1500;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal-box {
+      background: #ffffff;
+      border-radius: 16px;
+      width: 100%;
+      max-width: 480px;
+      padding: 20px;
+      box-shadow: 0 20px 45px rgba(15, 23, 42, 0.2);
+      max-height: 90vh;
+      overflow-y: auto;
+    }
+
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+
+    .modal-header h3 {
+      margin: 0;
+      font-size: 1.08rem;
+    }
+
+    .modal-close {
+      background: #f1f5f9;
+      border: none;
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 1rem;
+      color: var(--muted);
+    }
+
+    .modal-field {
+      margin-bottom: 12px;
+    }
+
+    .helper-text {
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    .divider {
+      border: none;
+      border-top: 1px solid var(--border);
+      margin: 14px 0;
+    }
+
+    .quick-share-box {
+      background: #f8fafc;
+      border: 1px dashed #cbd5e1;
+      border-radius: 10px;
+      padding: 12px;
+      margin-top: 10px;
+    }
+
+    /* 手機版 RWD 最佳化（專為 iPhone 調整） */
+    @media (max-width: 600px) {
+      body {
+        padding: max(12px, env(safe-area-inset-top)) 12px max(24px, env(safe-area-inset-bottom));
+      }
+
+      /* 避免 iPhone Safari 點擊輸入框自動放大 */
+      input, select, textarea {
+        font-size: 16px;
+      }
+
+      .card {
+        padding: 14px;
+        border-radius: 12px;
+      }
+
+      .stats-grid {
+        gap: 8px;
+      }
+
+      .stat-box {
+        padding: 10px 8px;
+      }
+
+      .stat-title {
+        font-size: 0.72rem;
+      }
+
+      .stat-value {
+        font-size: 1.05rem;
+      }
+
+      .category-breakdown {
+        grid-template-columns: 1fr;
+      }
+
+      .form-group {
+        grid-template-columns: 1fr;
+        gap: 8px;
+      }
+
+      .filter-bar {
+        grid-template-columns: 1fr 1fr;
+      }
+
+      .filter-bar input {
+        grid-column: 1 / -1;
+      }
+
+      .month-bar {
+        flex-wrap: wrap;
+        justify-content: center;
+      }
+
+      .month-bar button {
+        padding: 7px 10px;
+        font-size: 0.82rem;
+      }
+
+      table {
+        font-size: 0.86rem;
+      }
+
+      th, td {
+        padding: 9px 4px;
+      }
+
+      .col-date {
+        width: 48px;
+        white-space: nowrap;
+      }
+
+      .col-cat {
+        width: 72px;
+      }
+
+      .action-btns {
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 2px;
+      }
+
+      .btn-edit, .btn-delete {
+        padding: 4px 6px;
+        font-size: 0.78rem;
+      }
+    }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <!-- 頂部標題與雲端狀態 -->
+  <div class="top-header">
+    <h1 class="brand-title">💰 個人雲端記帳本</h1>
+    <div class="header-actions">
+      <span id="syncPill" class="sync-pill">⚪ 未連結雲端</span>
+      <button class="btn-secondary" id="btnSyncNow" onclick="manualSync()">🔄 同步</button>
+      <button class="btn-secondary" onclick="openSettingsModal()">⚙️ 雲端設定</button>
+    </div>
+  </div>
+
+  <!-- 月份與頂部統計 -->
+  <div class="card">
+    <div class="month-bar">
+      <button onclick="changeMonth(-1)">◀ 上個月</button>
+      <div class="month-bar-center">
+        <input type="month" id="selectedMonth" onchange="render()" style="width: auto;">
+        <button onclick="jumpToToday()" title="回到今天">今天</button>
+      </div>
+      <button onclick="changeMonth(1)">下個月 ▶</button>
+    </div>
+    <div class="stats-grid">
+      <div class="stat-box">
+        <div class="stat-title" id="yearTitle">年度支出</div>
+        <div class="stat-value" id="yearlyTotal">$0</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-title">當月總支出</div>
+        <div class="stat-value" id="monthlyTotal">$0</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-title" id="dailyTitle">單日支出</div>
+        <div class="stat-value" id="dailyTotal">$0</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 新增記錄（支援自定義類別，移到上方讓手機打開就能秒記！） -->
+  <div class="card">
+    <h3 style="margin-top: 0; margin-bottom: 12px; font-size: 1.02rem;">✍️ 新增一筆花費</h3>
+    <div class="form-group">
+      <div>
+        <label class="field-label" for="inputDate">日期</label>
+        <input type="date" id="inputDate">
+      </div>
+      <div>
+        <label class="field-label" for="inputCategory">類別</label>
+        <select id="inputCategory" onchange="handleCategorySelect(this.value)"></select>
+        <div class="custom-cat-box" id="customCatBox">
+          <input type="text" id="newCustomCatInput" placeholder="輸入新類別（如：醫療、寵物）">
+          <button type="button" class="btn-secondary" style="background:var(--primary); color:#fff; border:none;" onclick="confirmAddCustomCategory()">建立</button>
+        </div>
+      </div>
+    </div>
+    <div class="form-group">
+      <div>
+        <label class="field-label" for="inputDesc">項目描述</label>
+        <input type="text" id="inputDesc" placeholder="例：午餐便當、咖啡">
+      </div>
+      <div>
+        <label class="field-label" for="inputAmount">金額 (NTD)</label>
+        <input type="number" id="inputAmount" placeholder="0" min="0" step="any" inputmode="decimal">
+      </div>
+    </div>
+    <button class="btn-primary" onclick="addRecord()">加入記錄</button>
+  </div>
+
+  <!-- 圓餅圖統計分析卡片 -->
+  <div class="card">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 8px;">
+      <h3 style="margin: 0; font-size: 1.02rem;">📊 類別支出佔比</h3>
+      <div class="tab-group">
+        <button class="tab-btn active" id="tabMonth" onclick="switchChartScope('month')">當月分析</button>
+        <button class="tab-btn" id="tabYear" onclick="switchChartScope('year')">年度分析</button>
+      </div>
+    </div>
+    <div class="chart-container">
+      <canvas id="categoryChart"></canvas>
+    </div>
+    <div id="noChartData" style="display:none; text-align:center; color:#94a3b8; padding: 40px 0;">
+      此區間尚無支出資料
+    </div>
+    <div class="category-breakdown" id="categoryBreakdown"></div>
+  </div>
+
+  <!-- 花費明細（篩選、色彩標籤、修改與刪除） -->
+  <div class="card">
+    <h3 style="margin-top: 0; margin-bottom: 12px; font-size: 1.02rem;">🧾 花費明細</h3>
+
+    <div class="filter-bar">
+      <select id="filterCategory" onchange="render()"></select>
+      <input type="text" id="filterKeyword" placeholder="搜尋項目描述關鍵字..." oninput="render()">
+      <button class="btn-secondary" onclick="resetFilters()" title="清除篩選">清除</button>
+    </div>
+
+    <div class="filter-summary">
+      <span id="filterCountText">顯示 0 筆明細</span>
+      <span id="filterSumText" style="font-weight: 700; color: var(--primary);">篩選小計：$0</span>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th class="col-date">日期</th>
+            <th class="col-cat">類別</th>
+            <th>描述</th>
+            <th class="text-right">金額</th>
+            <th class="text-right">操作</th>
+          </tr>
+        </thead>
+        <tbody id="recordList"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 資料匯入、匯出與備份區 -->
+  <div class="card">
+    <h4 style="margin: 0 0 6px 0; color: #334155;">🛡️ 資料匯入與備份</h4>
+    <p style="font-size: 0.8rem; color: var(--muted); margin: 0 0 10px 0;">
+      連結 Google 試算表後，所有新增/修改/刪除都會自動雲端同步（離線時會先暫存，恢復連線後自動上傳）。您也可以隨時匯入舊的 <code>2026_expense.json</code> 或匯出本機備份。
+    </p>
+    <div class="backup-actions">
+      <button class="btn-secondary" onclick="document.getElementById('importFile').click()">📤 匯入檔案 (.json / .csv)</button>
+      <button class="btn-secondary" id="btnPushLocal" onclick="pushLocalToCloud()">☁️ 推送本機資料至雲端</button>
+      <button class="btn-secondary" onclick="exportCSV()">📊 匯出 CSV (Excel)</button>
+      <button class="btn-secondary" onclick="exportJSON()">📥 匯出備份 (.json)</button>
+      <input type="file" id="importFile" accept=".json,.csv,application/json,text/csv" style="display:none" onchange="importDataFile(event)">
+    </div>
+    <div id="syncDetailText" style="font-size: 0.78rem; color: var(--muted); margin-top: 8px;">
+      尚未設定 Google Sheets 雲端連線，目前僅儲存在本機瀏覽器。
+    </div>
+  </div>
+</div>
+
+<!-- 雲端設定 Modal -->
+<div class="modal-backdrop" id="settingsModal" onclick="handleModalBackdropClick(event)">
+  <div class="modal-box">
+    <div class="modal-header">
+      <h3>☁️ Google Sheets 雲端同步設定</h3>
+      <button class="modal-close" onclick="closeSettingsModal()">✕</button>
+    </div>
+
+    <div class="modal-field">
+      <label class="field-label" for="cfgUrl">Apps Script 網頁應用程式網址（結尾為 /exec）</label>
+      <input type="url" id="cfgUrl" placeholder="https://script.google.com/macros/s/xxxx/exec">
+    </div>
+
+    <div class="modal-field">
+      <label class="field-label" for="cfgToken">API 金鑰（與 Code.gs 裡的 API_TOKEN 一致）</label>
+      <input type="password" id="cfgToken" placeholder="請輸入您自訂的密碼">
+      <div class="helper-text">
+        <label style="display:inline-flex; align-items:center; gap:4px; cursor:pointer;">
+          <input type="checkbox" id="toggleTokenVis" onchange="toggleTokenVisibility()" style="width:auto;"> 顯示金鑰
+        </label>
+      </div>
+    </div>
+
+    <div style="display:flex; gap:8px; margin-top:12px;">
+      <button class="btn-primary" id="btnTestSave" onclick="saveAndTestCloudConfig()">測試並儲存連線</button>
+    </div>
+
+    <hr class="divider">
+
+    <div class="quick-share-box">
+      <div style="font-size:0.84rem; font-weight:700; margin-bottom:6px;">📱 Mac ↔ iPhone 快速同步設定</div>
+      <div class="helper-text" style="margin-top:0; margin-bottom:8px;">
+        在 Mac 設定好後點「複製設定碼」，利用 Apple 通用剪貼簿直接在 iPhone 打開此頁點「貼上設定碼」，免手打長網址！
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button type="button" class="btn-secondary" onclick="copyConfigCode()">📋 複製設定碼</button>
+        <button type="button" class="btn-secondary" onclick="pasteConfigCode()">📥 貼上設定碼填入</button>
+      </div>
+    </div>
+
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-top:14px;">
+      <button type="button" class="btn-danger-outline" onclick="disconnectCloud()">中斷雲端連線</button>
+      <button type="button" class="btn-secondary" onclick="closeSettingsModal()">關閉</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast 通知 -->
+<div id="toast" class="toast"></div>
+
+<script>
+  const DEFAULT_CATEGORIES = ['飲食', '交通', '購物', '娛樂', '居家/水電', '其他'];
+
+  const STORAGE_KEYS = {
+    RECORDS: 'expense_v3_records',
+    CATEGORIES: 'expense_v3_custom_categories',
+    CONFIG: 'expense_v3_cloud_config',
+    PENDING_OPS: 'expense_v3_pending_ops',
+    LAST_SYNC: 'expense_v3_last_sync'
+  };
+
+  // 安全讀取 JSON
+  function loadJSON(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  // 若是第一次開啟 v3 且舊版 v2 在同瀏覽器有資料，自動承接（不覆蓋雲端）
+  function loadInitialRecords() {
+    const v3 = loadJSON(STORAGE_KEYS.RECORDS, null);
+    if (Array.isArray(v3)) return v3;
+    const v2 = loadJSON('expense_records', []);
+    return Array.isArray(v2) ? v2 : [];
+  }
+
+  function loadInitialCategories() {
+    const v3 = loadJSON(STORAGE_KEYS.CATEGORIES, null);
+    if (Array.isArray(v3)) return v3;
+    const v2 = loadJSON('expense_custom_categories', []);
+    return Array.isArray(v2) ? v2 : [];
+  }
+
+  let records = loadInitialRecords();
+  let customCategories = loadInitialCategories();
+  let cloudConfig = loadJSON(STORAGE_KEYS.CONFIG, { url: '', token: '' });
+  let pendingOps = loadJSON(STORAGE_KEYS.PENDING_OPS, []);
+  let lastSyncTime = localStorage.getItem(STORAGE_KEYS.LAST_SYNC) || '';
+
+  let editingId = null;
+  let chartScope = 'month';
+  let myChart = null;
+  let isSyncing = false;
+  let lastAutoFetchAt = 0;
+
+  // 日期初始化：永遠自動帶入今天
+  function getTodayParts() {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return { monthStr: `${y}-${m}`, dateStr: `${y}-${m}-${d}` };
+  }
+
+  const initToday = getTodayParts();
+  document.getElementById('selectedMonth').value = initToday.monthStr;
+  document.getElementById('inputDate').value = initToday.dateStr;
+
+  // 圖表與標籤配色
+  const baseChartColors = {
+    '飲食': '#3b82f6',
+    '交通': '#10b981',
+    '購物': '#f59e0b',
+    '娛樂': '#ec4899',
+    '居家/水電': '#8b5cf6',
+    '其他': '#64748b'
+  };
+
+  const extraPalette = [
+    { main: '#06b6d4', bg: '#cffafe', text: '#155e75', border: '#a5f3fc' },
+    { main: '#f97316', bg: '#ffedd5', text: '#9a3412', border: '#fed7aa' },
+    { main: '#84cc16', bg: '#ecfccb', text: '#3f6212', border: '#d9f99d' },
+    { main: '#6366f1', bg: '#e0e7ff', text: '#3730a3', border: '#c7d2fe' },
+    { main: '#14b8a6', bg: '#ccfbf1', text: '#115e59', border: '#99f6e4' },
+    { main: '#e11d48', bg: '#ffe4e6', text: '#9f1239', border: '#fecdd3' }
+  ];
+
+  const baseBadgeStyles = {
+    '飲食':      { bg: '#dbeafe', text: '#1e40af', border: '#bfdbfe' },
+    '交通':      { bg: '#d1fae5', text: '#065f46', border: '#a7f3d0' },
+    '購物':      { bg: '#fef3c7', text: '#92400e', border: '#fde68a' },
+    '娛樂':      { bg: '#fce7f3', text: '#9d174d', border: '#fbcfe8' },
+    '居家/水電': { bg: '#ede9fe', text: '#5b21b6', border: '#ddd6fe' },
+    '其他':      { bg: '#f1f5f9', text: '#334155', border: '#e2e8f0' }
+  };
+
+  // HTML / 屬性跳脫避免 XSS 或引號破版
+  function escapeHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  let toastTimer = null;
+  function showToast(msg, duration = 2600) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), duration);
+  }
+
+  function persistLocal() {
+    localStorage.setItem(STORAGE_KEYS.RECORDS, JSON.stringify(records));
+    localStorage.setItem(STORAGE_KEYS.CATEGORIES, JSON.stringify(customCategories));
+    localStorage.setItem(STORAGE_KEYS.PENDING_OPS, JSON.stringify(pendingOps));
+  }
+
+  function isCloudConfigured() {
+    return Boolean(cloudConfig && cloudConfig.url && cloudConfig.token);
+  }
+
+  function formatShortTime(isoStr) {
+    if (!isoStr) return '';
+    const d = new Date(isoStr);
+    if (isNaN(d.getTime())) return '';
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  }
+
+  function updateSyncUI(state, customMsg = '') {
+    const pill = document.getElementById('syncPill');
+    const detail = document.getElementById('syncDetailText');
+    const btnSync = document.getElementById('btnSyncNow');
+
+    pill.className = 'sync-pill';
+
+    if (!isCloudConfigured()) {
+      pill.textContent = '⚪ 未連結雲端';
+      detail.textContent = '尚未設定 Google Sheets 雲端連線，目前僅儲存在本機瀏覽器。';
+      btnSync.disabled = false;
+      return;
+    }
+
+    if (state === 'syncing') {
+      pill.classList.add('syncing');
+      pill.textContent = '🟡 同步中...';
+      detail.textContent = customMsg || '正在與 Google Sheets 同步資料...';
+      btnSync.disabled = true;
+      return;
+    }
+
+    btnSync.disabled = false;
+
+    if (pendingOps.length > 0) {
+      pill.classList.add('pending');
+      pill.textContent = `🟠 待同步 (${pendingOps.length})`;
+      detail.textContent = customMsg || `目前有 ${pendingOps.length} 筆異動尚未上傳（離線或暫時失敗），恢復連線後將自動同步。`;
+      return;
+    }
+
+    if (state === 'error') {
+      pill.classList.add('error');
+      pill.textContent = '🔴 同步失敗';
+      detail.textContent = customMsg || '無法連線至 Google Sheets，請檢查網路或「⚙️ 雲端設定」。';
+      return;
+    }
+
+    pill.classList.add('synced');
+    const t = formatShortTime(lastSyncTime);
+    pill.textContent = t ? `🟢 已同步 ${t}` : '🟢 已連線雲端';
+    detail.textContent = customMsg || `已連線 Google Sheets（共 ${records.length} 筆雲端資料${t ? `，上次同步 ${t}` : ''}）。`;
+  }
+
+  // ===== Google Apps Script API 呼叫 =====
+  async function apiGet(action = 'list') {
+    const sep = cloudConfig.url.includes('?') ? '&' : '?';
+    const url = `${cloudConfig.url}${sep}action=${encodeURIComponent(action)}&token=${encodeURIComponent(cloudConfig.token)}&_ts=${Date.now()}`;
+    const res = await fetch(url, { method: 'GET', redirect: 'follow' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || '雲端回應錯誤');
+    return data;
+  }
+
+  // 使用 text/plain 避開瀏覽器 CORS preflight（Apps Script 不支援 OPTIONS）
+  async function apiPost(payload) {
+    const res = await fetch(cloudConfig.url, {
+      method: 'POST',
+      redirect: 'follow',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ ...payload, token: cloudConfig.token })
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || '雲端寫入錯誤');
+    return data;
+  }
+
+  // 在本地清單上套用單一待同步操作（確保樂觀更新不遺失）
+  function applyOpLocally(targetRecords, targetCats, op) {
+    if (op.type === 'add' && op.payload) {
+      const idx = targetRecords.findIndex(r => String(r.id) === String(op.payload.id));
+      if (idx === -1) targetRecords.push(op.payload);
+      else targetRecords[idx] = op.payload;
+    } else if (op.type === 'update' && op.payload) {
+      const idx = targetRecords.findIndex(r => String(r.id) === String(op.payload.id));
+      if (idx !== -1) targetRecords[idx] = op.payload;
+      else targetRecords.push(op.payload);
+    } else if (op.type === 'delete' && op.payload) {
+      const idStr = String(op.payload.id);
+      const idx = targetRecords.findIndex(r => String(r.id) === idStr);
+      if (idx !== -1) targetRecords.splice(idx, 1);
+    } else if (op.type === 'addCategory' && op.payload && op.payload.category) {
+      if (!targetCats.includes(op.payload.category)) {
+        targetCats.push(op.payload.category);
+      }
+    }
+  }
+
+  function applyServerState(serverRecords, serverCats) {
+    const mergedRecords = Array.isArray(serverRecords) ? [...serverRecords] : [];
+    const mergedCats = Array.isArray(serverCats) ? [...serverCats] : [];
+
+    // 若同步期間使用者又新增/修改了資料，保留這些尚未送出的操作
+    for (const op of pendingOps) {
+      applyOpLocally(mergedRecords, mergedCats, op);
+    }
+
+    records = mergedRecords;
+    customCategories = mergedCats;
+    lastSyncTime = new Date().toISOString();
+    localStorage.setItem(STORAGE_KEYS.LAST_SYNC, lastSyncTime);
+    persistLocal();
+    refreshCategoryDropdowns();
+    render();
+  }
+
+  function enqueueOp(type, payload) {
+    if (!isCloudConfigured()) return;
+    pendingOps.push({
+      opId: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      type,
+      payload
+    });
+    persistLocal();
+    flushPendingOps();
+  }
+
+  async function flushPendingOps(silent = true) {
+    if (!isCloudConfigured() || isSyncing) return;
+
+    isSyncing = true;
+    updateSyncUI('syncing');
+
+    try {
+      if (pendingOps.length > 0) {
+        const batch = pendingOps.slice();
+        const sentIds = new Set(batch.map(o => o.opId));
+        const res = await apiPost({ action: 'syncBatch', ops: batch });
+
+        pendingOps = pendingOps.filter(o => !sentIds.has(o.opId));
+        applyServerState(res.records, res.customCategories);
+      } else {
+        const res = await apiGet('list');
+        applyServerState(res.records, res.customCategories);
+      }
+
+      isSyncing = false;
+      updateSyncUI('synced');
+      if (!silent) showToast('已與 Google Sheets 完成同步');
+
+      // 若剛剛同步過程中又有新操作排入，接力送出
+      if (pendingOps.length > 0) {
+        setTimeout(() => flushPendingOps(true), 200);
+      }
+    } catch (err) {
+      console.error('同步失敗:', err);
+      isSyncing = false;
+      updateSyncUI(pendingOps.length > 0 ? 'pending' : 'error', `同步失敗：${err.message}`);
+      if (!silent) showToast(`同步失敗：${err.message}`, 3500);
+    }
+  }
+
+  async function manualSync() {
+    if (!isCloudConfigured()) {
+      openSettingsModal();
+      return;
+    }
+    await flushPendingOps(false);
+  }
+
+  // ===== 類別管理 =====
+  function getAllCategories() {
+    const fromRecords = records.map(r => r.category).filter(Boolean);
+    return Array.from(new Set([...DEFAULT_CATEGORIES, ...customCategories, ...fromRecords]));
+  }
+
+  function getCategoryColor(cat) {
+    if (baseChartColors[cat]) return baseChartColors[cat];
+    const all = getAllCategories();
+    const idx = Math.max(0, all.indexOf(cat));
+    return extraPalette[idx % extraPalette.length].main;
+  }
+
+  function getCategoryBadgeStyle(cat) {
+    if (baseBadgeStyles[cat]) return baseBadgeStyles[cat];
+    const all = getAllCategories();
+    const idx = Math.max(0, all.indexOf(cat));
+    return extraPalette[idx % extraPalette.length];
+  }
+
+  function refreshCategoryDropdowns(selectedValue = null) {
+    const allCats = getAllCategories();
+    const inputSelect = document.getElementById('inputCategory');
+    const filterSelect = document.getElementById('filterCategory');
+
+    const prevInputVal = selectedValue || inputSelect.value || allCats[0];
+    const prevFilterVal = filterSelect.value || 'ALL';
+
+    inputSelect.innerHTML = allCats
+      .map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`)
+      .join('') + `<option value="__CUSTOM__">➕ 自定義類別...</option>`;
+
+    if (allCats.includes(prevInputVal)) {
+      inputSelect.value = prevInputVal;
+    }
+
+    filterSelect.innerHTML = `<option value="ALL">全部類別</option>` +
+      allCats.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+    filterSelect.value = (prevFilterVal === 'ALL' || allCats.includes(prevFilterVal)) ? prevFilterVal : 'ALL';
+  }
+
+  function handleCategorySelect(val) {
+    const box = document.getElementById('customCatBox');
+    if (val === '__CUSTOM__') {
+      box.classList.add('show');
+      document.getElementById('newCustomCatInput').focus();
+    } else {
+      box.classList.remove('show');
+    }
+  }
+
+  function confirmAddCustomCategory() {
+    const inputEl = document.getElementById('newCustomCatInput');
+    const newCat = inputEl.value.trim();
+    if (!newCat) {
+      alert('請輸入類別名稱');
+      return;
+    }
+    const allCats = getAllCategories();
+    if (!allCats.includes(newCat)) {
+      customCategories.push(newCat);
+      persistLocal();
+      enqueueOp('addCategory', { category: newCat });
+    }
+    inputEl.value = '';
+    document.getElementById('customCatBox').classList.remove('show');
+    refreshCategoryDropdowns(newCat);
+    showToast(`已新增類別「${newCat}」`);
+  }
+
+  // ===== CRUD 記帳操作（樂觀更新 + 雲端同步） =====
+  function addRecord() {
+    const date = document.getElementById('inputDate').value;
+    let category = document.getElementById('inputCategory').value;
+
+    if (category === '__CUSTOM__') {
+      const typedCat = document.getElementById('newCustomCatInput').value.trim();
+      if (!typedCat) {
+        alert('請先建立或選擇一個有效類別');
+        return;
+      }
+      confirmAddCustomCategory();
+      category = typedCat;
+    }
+
+    const desc = document.getElementById('inputDesc').value.trim() || category;
+    const amount = parseFloat(document.getElementById('inputAmount').value);
+
+    if (!date || isNaN(amount) || amount <= 0) {
+      alert('請填寫完整日期與有效金額');
+      return;
+    }
+
+    const newRecord = {
+      id: Date.now(),
+      date,
+      category,
+      desc,
+      amount,
+      updatedAt: new Date().toISOString()
+    };
+
+    records.push(newRecord);
+    persistLocal();
+
+    refreshCategoryDropdowns(category);
+    document.getElementById('selectedMonth').value = date.slice(0, 7);
+    document.getElementById('inputAmount').value = '';
+    document.getElementById('inputDesc').value = '';
+    render();
+
+    enqueueOp('add', newRecord);
+    showToast(`已新增：${desc} $${amount.toLocaleString()}`);
+  }
+
+  function startEditRecord(id) {
+    editingId = String(id);
+    render();
+  }
+
+  function cancelEditRecord() {
+    editingId = null;
+    render();
+  }
+
+  function saveEditRecord(id) {
+    const idStr = String(id);
+    const newDate = document.getElementById(`edit-date-${idStr}`).value;
+    const newCat = document.getElementById(`edit-cat-${idStr}`).value;
+    const newDesc = document.getElementById(`edit-desc-${idStr}`).value.trim() || newCat;
+    const newAmount = parseFloat(document.getElementById(`edit-amount-${idStr}`).value);
+
+    if (!newDate || isNaN(newAmount) || newAmount <= 0) {
+      alert('請輸入有效的日期與金額');
+      return;
+    }
+
+    const idx = records.findIndex(r => String(r.id) === idStr);
+    if (idx !== -1) {
+      const updated = {
+        ...records[idx],
+        date: newDate,
+        category: newCat,
+        desc: newDesc,
+        amount: newAmount,
+        updatedAt: new Date().toISOString()
+      };
+      records[idx] = updated;
+      persistLocal();
+      enqueueOp('update', updated);
+      showToast('已更新明細');
+    }
+
+    editingId = null;
+    refreshCategoryDropdowns();
+    render();
+  }
+
+  function deleteRecord(id) {
+    const idStr = String(id);
+    const target = records.find(item => String(item.id) === idStr);
+    if (!target) return;
+
+    if (confirm(`確定要刪除此筆記錄嗎？\n\n日期: ${target.date}\n項目: ${target.desc}\n金額: $${Number(target.amount).toLocaleString()}`)) {
+      records = records.filter(item => String(item.id) !== idStr);
+      if (editingId === idStr) editingId = null;
+      persistLocal();
+      render();
+      enqueueOp('delete', { id: target.id });
+      showToast('已刪除該筆記錄');
+    }
+  }
+
+  // ===== 匯出 / 匯入（支援 JSON 與 CSV，自動上傳雲端） =====
+  function exportCSV() {
+    if (records.length === 0) {
+      alert('目前尚無任何記帳資料可匯出。');
+      return;
+    }
+    const headers = ['日期', '類別', '描述', '金額'];
+    const sorted = [...records].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    const csvRows = [headers.join(',')];
+
+    sorted.forEach(row => {
+      const safeDesc = `"${String(row.desc || '').replace(/"/g, '""')}"`;
+      const safeCat = `"${String(row.category || '').replace(/"/g, '""')}"`;
+      csvRows.push([row.date, safeCat, safeDesc, row.amount].join(','));
+    });
+
+    const csvContent = '\uFEFF' + csvRows.join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `記帳明細_${getTodayParts().dateStr}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  }
+
+  function exportJSON() {
+    if (records.length === 0) {
+      alert('目前尚無任何記帳資料可匯出。');
+      return;
+    }
+    const blob = new Blob([JSON.stringify(records, null, 2)], { type: 'application/json;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `記帳備份_${getTodayParts().dateStr}.json`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  }
+
+  function normalizeDateInput(raw) {
+    const s = String(raw || '').trim().replace(/\//g, '-');
+    const m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (!m) return '';
+    return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+  }
+
+  function parseCSVText(text) {
+    const clean = text.replace(/^\uFEFF/, '');
+    const rows = [];
+    let cur = '';
+    let row = [];
+    let inQuotes = false;
+
+    for (let i = 0; i < clean.length; i++) {
+      const ch = clean[i];
+      if (inQuotes) {
+        if (ch === '"' && clean[i + 1] === '"') {
+          cur += '"';
+          i++;
+        } else if (ch === '"') {
+          inQuotes = false;
+        } else {
+          cur += ch;
+        }
+      } else {
+        if (ch === '"') {
+          inQuotes = true;
+        } else if (ch === ',') {
+          row.push(cur.trim());
+          cur = '';
+        } else if (ch === '\n' || ch === '\r') {
+          if (ch === '\r' && clean[i + 1] === '\n') i++;
+          row.push(cur.trim());
+          if (row.some(cell => cell !== '')) rows.push(row);
+          row = [];
+          cur = '';
+        } else {
+          cur += ch;
+        }
+      }
+    }
+    row.push(cur.trim());
+    if (row.some(cell => cell !== '')) rows.push(row);
+
+    if (rows.length < 2) return [];
+
+    // 判斷表頭欄位（支援匯出格式：日期,類別,描述,金額）
+    const header = rows[0].map(h => h.toLowerCase());
+    const idxDate = header.findIndex(h => h.includes('日期') || h === 'date');
+    const idxCat = header.findIndex(h => h.includes('類別') || h === 'category');
+    const idxDesc = header.findIndex(h => h.includes('描述') || h.includes('項目') || h === 'desc');
+    const idxAmt = header.findIndex(h => h.includes('金額') || h === 'amount');
+
+    const dIdx = idxDate !== -1 ? idxDate : 0;
+    const cIdx = idxCat !== -1 ? idxCat : 1;
+    const descIdx = idxDesc !== -1 ? idxDesc : 2;
+    const aIdx = idxAmt !== -1 ? idxAmt : 3;
+
+    const baseId = Date.now();
+    const parsed = [];
+    for (let i = 1; i < rows.length; i++) {
+      const cols = rows[i];
+      const date = normalizeDateInput(cols[dIdx]);
+      const category = cols[cIdx] || '其他';
+      const desc = cols[descIdx] || category;
+      const amount = parseFloat(String(cols[aIdx] || '').replace(/[$,\s]/g, ''));
+      if (date && Number.isFinite(amount) && amount > 0) {
+        parsed.push({
+          id: baseId + i,
+          date,
+          category,
+          desc,
+          amount,
+          updatedAt: new Date().toISOString()
+        });
+      }
+    }
+    return parsed;
+  }
+
+  async function uploadBulkToCloud(items) {
+    if (!isCloudConfigured() || items.length === 0) return null;
+    isSyncing = true;
+    updateSyncUI('syncing', `正在批次上傳 ${items.length} 筆資料至 Google Sheets...`);
+    try {
+      const res = await apiPost({ action: 'bulkImport', records: items });
+      const fresh = await apiGet('list');
+      applyServerState(fresh.records, fresh.customCategories);
+      isSyncing = false;
+      updateSyncUI('synced');
+      return res;
+    } catch (err) {
+      isSyncing = false;
+      updateSyncUI('error', `批次上傳失敗：${err.message}`);
+      throw err;
+    }
+  }
+
+  function importDataFile(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    const isCSV = file.name.toLowerCase().endsWith('.csv');
+    const reader = new FileReader();
+    reader.onload = async function(e) {
+      try {
+        let imported = [];
+        if (isCSV) {
+          imported = parseCSVText(e.target.result);
+        } else {
+          const parsed = JSON.parse(e.target.result);
+          if (Array.isArray(parsed)) {
+            imported = parsed
+              .filter(r => r && r.date && !isNaN(Number(r.amount)))
+              .map((r, idx) => ({
+                id: r.id !== undefined && r.id !== null ? r.id : (Date.now() + idx),
+                date: normalizeDateInput(r.date),
+                category: String(r.category || '其他'),
+                desc: String(r.desc || r.category || ''),
+                amount: Number(r.amount),
+                updatedAt: r.updatedAt || new Date().toISOString()
+              }));
+          }
+        }
+
+        if (imported.length === 0) {
+          alert('檔案中找不到有效的記帳資料，請確認格式。');
+          return;
+        }
+
+        const existingIds = new Set(records.map(r => String(r.id)));
+        const newItems = imported.filter(r => !existingIds.has(String(r.id)));
+
+        if (newItems.length > 0) {
+          records = [...records, ...newItems];
+          persistLocal();
+          refreshCategoryDropdowns();
+          render();
+        }
+
+        if (isCloudConfigured()) {
+          // 直接以全部 imported 呼叫雲端去重匯入，確保本機已有但雲端沒有的也能補齊
+          const res = await uploadBulkToCloud(imported);
+          alert(`雲端匯入完成！\n新增 ${res.importedCount} 筆至 Google Sheets，略過 ${res.skippedCount} 筆已存在記錄。`);
+        } else {
+          alert(`成功匯入 ${newItems.length} 筆記錄到本機！\n（設定好 Google Sheets 雲端後，可點擊「推送本機資料至雲端」同步上去）`);
+        }
+      } catch (err) {
+        alert(`匯入失敗：${err.message || '請確認檔案為標準 JSON 或 CSV 格式。'}`);
+      } finally {
+        event.target.value = '';
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  async function pushLocalToCloud() {
+    if (!isCloudConfigured()) {
+      alert('請先點擊右上角「⚙️ 雲端設定」連結 Google Sheets。');
+      openSettingsModal();
+      return;
+    }
+    if (records.length === 0) {
+      alert('本機目前沒有資料可以推送。');
+      return;
+    }
+    if (!confirm(`確定要將本機目前的 ${records.length} 筆資料批次同步到 Google Sheets 嗎？\n（雲端已存在的相同 ID 會自動略過，不會重複建立）`)) {
+      return;
+    }
+    try {
+      const res = await uploadBulkToCloud(records);
+      alert(`推送完成！\n雲端新增 ${res.importedCount} 筆，略過 ${res.skippedCount} 筆重複資料。`);
+    } catch (err) {
+      alert(`推送失敗：${err.message}`);
+    }
+  }
+
+  // ===== 雲端設定 Modal 互動 =====
+  function openSettingsModal() {
+    document.getElementById('cfgUrl').value = cloudConfig.url || '';
+    document.getElementById('cfgToken').value = cloudConfig.token || '';
+    document.getElementById('cfgToken').type = 'password';
+    document.getElementById('toggleTokenVis').checked = false;
+    document.getElementById('settingsModal').classList.add('open');
+  }
+
+  function closeSettingsModal() {
+    document.getElementById('settingsModal').classList.remove('open');
+  }
+
+  function handleModalBackdropClick(e) {
+    if (e.target.id === 'settingsModal') closeSettingsModal();
+  }
+
+  function toggleTokenVisibility() {
+    const input = document.getElementById('cfgToken');
+    input.type = document.getElementById('toggleTokenVis').checked ? 'text' : 'password';
+  }
+
+  async function saveAndTestCloudConfig() {
+    const url = document.getElementById('cfgUrl').value.trim();
+    const token = document.getElementById('cfgToken').value.trim();
+
+    if (!url || !token) {
+      alert('請填寫完整的 Apps Script 網址與 API 金鑰');
+      return;
+    }
+    if (!url.startsWith('https://script.google.com/')) {
+      if (!confirm('網址開頭不是 https://script.google.com/，確定要繼續測試嗎？')) return;
+    }
+
+    const btn = document.getElementById('btnTestSave');
+    btn.disabled = true;
+    btn.textContent = '連線測試中...';
+
+    const prevConfig = { ...cloudConfig };
+    cloudConfig = { url, token };
+
+    try {
+      await apiGet('ping');
+      localStorage.setItem(STORAGE_KEYS.CONFIG, JSON.stringify(cloudConfig));
+
+      const localBeforeSync = [...records];
+      const data = await apiGet('list');
+
+      // 若雲端目前是空的、但本機已有資料，主動詢問是否一鍵推送上雲端
+      if (data.records.length === 0 && localBeforeSync.length > 0) {
+        if (confirm(`連線成功！\n偵測到 Google 試算表目前是空的，而本機已有 ${localBeforeSync.length} 筆資料。\n\n是否立即將本機資料全部上傳至 Google 試算表？`)) {
+          await uploadBulkToCloud(localBeforeSync);
+        } else {
+          applyServerState(data.records, data.customCategories);
+        }
+      } else {
+        applyServerState(data.records, data.customCategories);
+      }
+
+      closeSettingsModal();
+      updateSyncUI('synced');
+      showToast('Google Sheets 連線成功！');
+    } catch (err) {
+      cloudConfig = prevConfig;
+      alert(`連線失敗：${err.message}\n\n請確認：\n1. Apps Script 網址是否為「部署後產生的 /exec 網址」\n2. 誰可以存取是否設為「任何人」\n3. API 金鑰是否與 Code.gs 一致`);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '測試並儲存連線';
+    }
+  }
+
+  function disconnectCloud() {
+    if (!isCloudConfigured()) {
+      closeSettingsModal();
+      return;
+    }
+    if (!confirm('確定要中斷雲端連線嗎？（不會刪除 Google 試算表或本機已緩存的資料）')) return;
+    cloudConfig = { url: '', token: '' };
+    pendingOps = [];
+    localStorage.removeItem(STORAGE_KEYS.CONFIG);
+    localStorage.removeItem(STORAGE_KEYS.PENDING_OPS);
+    updateSyncUI('idle');
+    closeSettingsModal();
+    showToast('已中斷雲端連線');
+  }
+
+  async function copyConfigCode() {
+    const url = document.getElementById('cfgUrl').value.trim();
+    const token = document.getElementById('cfgToken').value.trim();
+    if (!url || !token) {
+      alert('請先填好網址與 API 金鑰再複製設定碼');
+      return;
+    }
+    const payload = JSON.stringify({ url, token });
+    const code = 'EXPENSE_CFG:' + btoa(unescape(encodeURIComponent(payload)));
+    try {
+      await navigator.clipboard.writeText(code);
+      showToast('已複製設定碼！到 iPhone 點「貼上設定碼填入」即可');
+    } catch (_) {
+      prompt('請手動複製下方設定碼：', code);
+    }
+  }
+
+  async function pasteConfigCode() {
+    let text = '';
+    try {
+      text = await navigator.clipboard.readText();
+    } catch (_) {
+      text = prompt('請貼上從另一台裝置複製的設定碼（EXPENSE_CFG:...）：') || '';
+    }
+    text = text.trim();
+    if (!text.startsWith('EXPENSE_CFG:')) {
+      const manual = prompt('剪貼簿中沒有偵測到有效設定碼，請手動貼上（EXPENSE_CFG:...）：') || '';
+      text = manual.trim();
+    }
+    if (!text.startsWith('EXPENSE_CFG:')) {
+      if (text) alert('設定碼格式不正確');
+      return;
+    }
+    try {
+      const decoded = decodeURIComponent(escape(atob(text.slice('EXPENSE_CFG:'.length))));
+      const parsed = JSON.parse(decoded);
+      if (parsed.url && parsed.token) {
+        document.getElementById('cfgUrl').value = parsed.url;
+        document.getElementById('cfgToken').value = parsed.token;
+        showToast('已填入設定！請點「測試並儲存連線」');
+      } else {
+        alert('設定碼內容不完整');
+      }
+    } catch (_) {
+      alert('無法解析設定碼，請重新複製');
+    }
+  }
+
+  // ===== 畫面與圖表渲染 =====
+  function switchChartScope(scope) {
+    chartScope = scope;
+    document.getElementById('tabMonth').classList.toggle('active', scope === 'month');
+    document.getElementById('tabYear').classList.toggle('active', scope === 'year');
+    updateChart();
+  }
+
+  function resetFilters() {
+    document.getElementById('filterCategory').value = 'ALL';
+    document.getElementById('filterKeyword').value = '';
+    render();
+  }
+
+  function changeMonth(offset) {
+    const monthInput = document.getElementById('selectedMonth');
+    let [year, month] = monthInput.value.split('-').map(Number);
+    month += offset;
+    if (month > 12) { month = 1; year += 1; }
+    else if (month < 1) { month = 12; year -= 1; }
+    monthInput.value = `${year}-${String(month).padStart(2, '0')}`;
+    editingId = null;
+    render();
+  }
+
+  function jumpToToday() {
+    const t = getTodayParts();
+    document.getElementById('selectedMonth').value = t.monthStr;
+    document.getElementById('inputDate').value = t.dateStr;
+    editingId = null;
+    render();
+  }
+
+  function updateChart() {
+    const selectedMonth = document.getElementById('selectedMonth').value;
+    const selectedYear = selectedMonth.split('-')[0];
+
+    const targetRecords = records.filter(r => {
+      const d = String(r.date || '');
+      return chartScope === 'month' ? d.startsWith(selectedMonth) : d.startsWith(selectedYear);
+    });
+
+    const categoryTotals = {};
+    let totalSpent = 0;
+
+    targetRecords.forEach(r => {
+      const amt = Number(r.amount) || 0;
+      categoryTotals[r.category] = (categoryTotals[r.category] || 0) + amt;
+      totalSpent += amt;
+    });
+
+    // 依金額由高到低排序，圖表與列表更好閱讀
+    const sortedEntries = Object.entries(categoryTotals).sort((a, b) => b[1] - a[1]);
+    const labels = sortedEntries.map(e => e[0]);
+    const data = sortedEntries.map(e => e[1]);
+    const colors = labels.map(c => getCategoryColor(c));
+
+    const chartCanvas = document.getElementById('categoryChart');
+    const noDataEl = document.getElementById('noChartData');
+    const breakdownEl = document.getElementById('categoryBreakdown');
+
+    if (labels.length === 0) {
+      chartCanvas.style.display = 'none';
+      noDataEl.style.display = 'block';
+      breakdownEl.innerHTML = '';
+      if (myChart) {
+        myChart.destroy();
+        myChart = null;
+      }
+      return;
+    }
+
+    chartCanvas.style.display = 'block';
+    noDataEl.style.display = 'none';
+
+    breakdownEl.innerHTML = labels
+      .map((cat, idx) => {
+        const val = data[idx];
+        const pct = totalSpent > 0 ? ((val / totalSpent) * 100).toFixed(1) : '0.0';
+        return `
+          <div class="breakdown-item">
+            <span><span style="color:${colors[idx]}">●</span> ${escapeHtml(cat)}</span>
+            <span style="font-weight:700; font-variant-numeric:tabular-nums;">$${val.toLocaleString()} (${pct}%)</span>
+          </div>
+        `;
+      })
+      .join('');
+
+    if (myChart) {
+      myChart.data.labels = labels;
+      myChart.data.datasets[0].data = data;
+      myChart.data.datasets[0].backgroundColor = colors;
+      myChart.update();
+    } else if (typeof Chart !== 'undefined') {
+      const ctx = chartCanvas.getContext('2d');
+      myChart = new Chart(ctx, {
+        type: 'doughnut',
+        data: {
+          labels,
+          datasets: [{
+            data,
+            backgroundColor: colors,
+            borderWidth: 2,
+            borderColor: '#ffffff'
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: {
+              position: 'bottom',
+              labels: { boxWidth: 12, font: { size: 12 } }
+            },
+            tooltip: {
+              callbacks: {
+                label: function(context) {
+                  const val = Number(context.raw) || 0;
+                  const sum = (context.dataset.data || []).reduce((acc, n) => acc + (Number(n) || 0), 0);
+                  const pct = sum > 0 ? ((val / sum) * 100).toFixed(1) : '0.0';
+                  return ` ${context.label}: $${val.toLocaleString()} (${pct}%)`;
+                }
+              }
+            }
+          },
+          cutout: '62%'
+        }
+      });
+    }
+  }
+
+  function render() {
+    const selectedMonth = document.getElementById('selectedMonth').value;
+    const selectedYear = selectedMonth.split('-')[0];
+    const selectedDate = document.getElementById('inputDate').value;
+
+    const filterCat = document.getElementById('filterCategory').value;
+    const filterKw = document.getElementById('filterKeyword').value.trim().toLowerCase();
+
+    const tbody = document.getElementById('recordList');
+    tbody.innerHTML = '';
+
+    const monthRecords = records
+      .filter(r => String(r.date || '').startsWith(selectedMonth))
+      .sort((a, b) => {
+        const cmp = String(b.date || '').localeCompare(String(a.date || ''));
+        return cmp !== 0 ? cmp : String(b.id).localeCompare(String(a.id));
+      });
+
+    let monthSum = 0;
+    monthRecords.forEach(item => { monthSum += Number(item.amount) || 0; });
+
+    const displayRecords = monthRecords.filter(item => {
+      const matchCat = (filterCat === 'ALL') || (item.category === filterCat);
+      const matchKw = !filterKw || String(item.desc || '').toLowerCase().includes(filterKw);
+      return matchCat && matchKw;
+    });
+
+    let filteredSum = 0;
+    const allCats = getAllCategories();
+
+    displayRecords.forEach(item => {
+      const amt = Number(item.amount) || 0;
+      filteredSum += amt;
+      const tr = document.createElement('tr');
+      const idStr = String(item.id);
+      const safeIdAttr = escapeHtml(idStr);
+
+      if (editingId === idStr) {
+        const catOptions = allCats
+          .map(c => `<option value="${escapeHtml(c)}" ${c === item.category ? 'selected' : ''}>${escapeHtml(c)}</option>`)
+          .join('');
+        tr.style.background = '#f8fafc';
+        tr.innerHTML = `
+          <td><input type="date" id="edit-date-${safeIdAttr}" class="edit-input" value="${escapeHtml(item.date)}" style="width:120px;"></td>
+          <td><select id="edit-cat-${safeIdAttr}" class="edit-input" style="width:94px;">${catOptions}</select></td>
+          <td><input type="text" id="edit-desc-${safeIdAttr}" class="edit-input" value="${escapeHtml(item.desc)}"></td>
+          <td class="text-right"><input type="number" id="edit-amount-${safeIdAttr}" class="edit-input text-right" value="${amt}" step="any" inputmode="decimal" style="width:82px;"></td>
+          <td class="text-right">
+            <div class="action-btns">
+              <button class="btn-save" onclick="saveEditRecord('${safeIdAttr}')">儲存</button>
+              <button class="btn-cancel" onclick="cancelEditRecord()">取消</button>
+            </div>
+          </td>
+        `;
+      } else {
+        const badgeStyle = getCategoryBadgeStyle(item.category);
+        tr.innerHTML = `
+          <td class="col-date">${escapeHtml(String(item.date || '').slice(5))}</td>
+          <td class="col-cat">
+            <span class="cat-badge" style="background:${badgeStyle.bg}; color:${badgeStyle.text}; border-color:${badgeStyle.border};">
+              ${escapeHtml(item.category)}
+            </span>
+          </td>
+          <td>${escapeHtml(item.desc)}</td>
+          <td class="text-right amount-cell">$${amt.toLocaleString()}</td>
+          <td class="text-right">
+            <div class="action-btns">
+              <button class="btn-edit" onclick="startEditRecord('${safeIdAttr}')">修改</button>
+              <button class="btn-delete" onclick="deleteRecord('${safeIdAttr}')">刪除</button>
+            </div>
+          </td>
+        `;
+      }
+      tbody.appendChild(tr);
+    });
+
+    document.getElementById('filterCountText').innerText = `顯示 ${displayRecords.length} 筆明細（當月共 ${monthRecords.length} 筆）`;
+    document.getElementById('filterSumText').innerText = `篩選小計：$${filteredSum.toLocaleString()}`;
+
+    let daySum = 0;
+    let yearSum = 0;
+    records.forEach(r => {
+      const amt = Number(r.amount) || 0;
+      if (r.date === selectedDate) daySum += amt;
+      if (String(r.date || '').startsWith(selectedYear)) yearSum += amt;
+    });
+
+    if (displayRecords.length === 0) {
+      const emptyMsg = monthRecords.length === 0 ? '當月尚無支出記錄' : '沒有符合篩選條件的記錄';
+      tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; color:#94a3b8; padding:24px;">${emptyMsg}</td></tr>`;
+    }
+
+    document.getElementById('yearTitle').innerText = `${selectedYear} 年度支出`;
+    document.getElementById('yearlyTotal').innerText = `$${yearSum.toLocaleString()}`;
+    document.getElementById('monthlyTotal').innerText = `$${monthSum.toLocaleString()}`;
+    document.getElementById('dailyTitle').innerText = `${selectedDate ? selectedDate.slice(5) : ''} 單日支出`;
+    document.getElementById('dailyTotal').innerText = `$${daySum.toLocaleString()}`;
+
+    updateChart();
+  }
+
+  // ===== 鍵盤快捷鍵與自動同步事件 =====
+  document.getElementById('inputDate').addEventListener('change', render);
+  ['inputDesc', 'inputAmount'].forEach(id => {
+    document.getElementById(id).addEventListener('keydown', e => {
+      if (e.key === 'Enter') addRecord();
+    });
+  });
+  document.getElementById('newCustomCatInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter') confirmAddCustomCategory();
+  });
+
+  // 網路恢復或從背景切回 App（特別適合 iPhone PWA）自動同步
+  window.addEventListener('online', () => {
+    if (isCloudConfigured()) flushPendingOps(true);
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && isCloudConfigured()) {
+      const now = Date.now();
+      if (now - lastAutoFetchAt > 15000) {
+        lastAutoFetchAt = now;
+        flushPendingOps(true);
+      }
+    }
+  });
+
+  // 初始化畫面並於背景拉取最新雲端資料
+  refreshCategoryDropdowns();
+  render();
+  updateSyncUI(isCloudConfigured() ? 'synced' : 'idle');
+
+  if (isCloudConfigured()) {
+    lastAutoFetchAt = Date.now();
+    flushPendingOps(true);
+  }
+</script>
+
+</body>
+</html>
